@@ -31,7 +31,11 @@ enum {
 
     /** Filesystem block size
      */
+#ifdef MUTOS1700
+    V7FS_BLOCK_SIZE         = 1024,
+#else
     V7FS_BLOCK_SIZE         = 512,
+#endif
 
     /** Maximum filesystem size, in blocks.
      *  Limited to 2^24-1 due to 3-byte block numbers used in on-disk inode structure.
@@ -45,7 +49,11 @@ enum {
 
     /** Number of inodes per block.
      */
+#ifdef MUTOS1700
+    V7FS_INODES_PER_BLOCK   = 16,
+#else
     V7FS_INODES_PER_BLOCK   = 8,
+#endif
 
     /** Maximum size of the inode table, in blocks.
      *  Limited to 8192 due to 2-byte inode number used in on-disk directory structure.

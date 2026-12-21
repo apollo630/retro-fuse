@@ -20,4 +20,12 @@ struct	filsys {
 	int16_t	s_n;       	/* " " */
 	char   	s_fname[6];	/* file system name */
 	char   	s_fpack[6];	/* file system pack name */
+#ifdef MUTOS1700
+	/* remainder is maintained for MUTOS */
+	char   	s_clean;   	/* S_CLEAN if structure is properly closed */
+#endif
 } __attribute__((packed));
+
+#ifdef MUTOS1700
+#define	S_CLEAN	0106		/* arbitrary magic value  */
+#endif

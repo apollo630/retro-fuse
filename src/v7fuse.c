@@ -33,6 +33,16 @@
 #include "v7fs.h"
 #include "dskio.h"
 
+#ifdef MUTOS1700
+#define V7FUSE_FSNAME "MUTOS 1700"
+#define V7FUSE_BLKDESC "1K-byte"
+#define V7FUSE_INOPB "16"
+#else
+#define V7FUSE_FSNAME "v7"
+#define V7FUSE_BLKDESC "512-byte"
+#define V7FUSE_INOPB "8"
+#endif
+
 struct adddir_context {
     void *buf;
     fuse_fill_dir_t filler;
@@ -145,7 +155,7 @@ int retrofuse_mount(const struct retrofuse_config * cfg)
     /* 'mount' the v7 filesystem */
     res = v7fs_init(cfg->readonly);
     if (res != 0) {
-        fprintf(stderr, "%s: ERROR: Failed to mount v7 filesystem: %s\n", retrofuse_cmdname, strerror(-res));
+        fprintf(stderr, "%s: ERROR: Failed to mount " V7FUSE_FSNAME " filesystem: %s\n", retrofuse_cmdname, strerror(-res));
         return -1;
     }
 
@@ -183,13 +193,13 @@ void retrofuse_showhelp()
         "        Multiple map options may be given, up to a limit of 100.\n"
         "\n"
         "  -o fssize=<blocks>\n"
-        "        The size of the filesystem, in 512-byte blocks. This is used to\n"
+        "        The size of the filesystem, in " V7FUSE_BLKDESC " blocks. This is used to\n"
         "        constrain I/O on the underlying device/image file.  Defaults to the\n"
         "        size given in the filesystem superblock.\n"
         "\n"
         "  -o fsoffset=<blocks>\n"
         "        Offset into the device/image at which the filesystem starts, in\n"
-        "        512-byte blocks.  Defaults to 0.\n"
+        "        " V7FUSE_BLKDESC " blocks.  Defaults to 0.\n"
         "\n"
         "  -o initfs\n"
         "  -o initfs=<isize>\n"
@@ -198,8 +208,8 @@ void retrofuse_showhelp()
         "        mounting.  When using the initfs option on an image file the size of\n"
         "        the filesystem must be specified via the -ofssize option.\n"
         "\n"
-        "        isize gives the size of the filesystem's inode table in 512-byte\n"
-        "        blocks (8 inodes per block).  If not specified, or if 0 is given,\n"
+        "        isize gives the size of the filesystem's inode table in " V7FUSE_BLKDESC "\n"
+        "        blocks (" V7FUSE_INOPB " inodes per block).  If not specified, or if 0 is given,\n"
         "        an appropriate inode table size is computed automatically from the size\n"
         "        of the filesystem, using the logic found in the original v7 mkfs command.\n"
         "\n"

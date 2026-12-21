@@ -40,6 +40,7 @@
 #include <sys/sysmacros.h>
 #endif
 #include <libgen.h>
+#include <stddef.h>
 #include <sys/statvfs.h>
 
 #include "v7fs.h"
@@ -61,6 +62,14 @@
 #include "h/stat.h"
 #include "h/conf.h"
 #include "v7unadapt.h"
+
+#ifdef MUTOS1700
+#ifdef EUCLEAN
+#define EV7FS_UNCLEAN EUCLEAN
+#else
+#define EV7FS_UNCLEAN EIO
+#endif
+#endif
 
 enum {
     NIPB = (BSIZE/sizeof(struct v7_dinode)), /* from mkfs.c, same as INOPB */
@@ -129,13 +138,37 @@ int v7fs_init(int readonly)
        is smaller than the size declared in the filesystem superblock
        set the virtual disk size to the size from the superblock. */
     off_t dsksize = dsk_getsize();
-    v7_daddr_t fsize = wswap_int32(fs->s_fsize);
+    off_t fsize = (off_t)wswap_int32(fs->s_fsize) * (BSIZE / DSK_BLKSIZE); /* adjust to 512-byte blocks */
     if (dsksize == 0 || dsksize > fsize)
-        dsk_setsize((off_t)fsize);
+        dsk_setsize(fsize);
+
+#ifdef MUTOS1700
+    /* Like the MUTOS mount system call, refuse to mount a filesystem
+     * read-write if it was not cleanly unmounted.  Read-only mounts are
+     * allowed, with a warning. */
+    if (fs->s_clean != S_CLEAN) {
+        if (!readonly) {
+            fprintf(stderr, "V7FS ERROR: filesystem was not cleanly unmounted (s_clean = 0%o); "
+                            "run fsck on MUTOS or mount with -o ro\n", (uint8_t)fs->s_clean);
+            v7_zerocore();
+            return -EV7FS_UNCLEAN;
+        }
+        fprintf(stderr, "V7FS WARNING: filesystem was not cleanly unmounted (s_clean = 0%o)\n", (uint8_t)fs->s_clean);
+    }
+#endif
 
     /* mark the filesystem read-only if requested. */
     if (readonly)
         fs->s_ronly = 1;
+#ifdef MUTOS1700
+    else {
+        /* mark the filesystem as in use until it is unmounted, as MUTOS does. */
+        fs->s_clean = 0;
+        fs->s_fmod = 1;
+        v7_update();
+        dsk_flush();
+    }
+#endif
 
     /* get the root directory inode. */
     v7_rootdir = v7_iget(v7_rootdev, ROOTINO);
@@ -157,6 +190,15 @@ int v7fs_shutdown()
 {
     int res = 0;
     if (v7fs_initialized) {
+#ifdef MUTOS1700
+        /* mark the filesystem as properly closed, as the MUTOS umount
+         * system call does. */
+        struct v7_filsys *fs = v7_getfs(v7_rootdev);
+        if (!fs->s_ronly) {
+            fs->s_clean = S_CLEAN;
+            fs->s_fmod = 1;
+        }
+#endif
         res = v7fs_sync();
         v7_zerocore();
         v7fs_initialized = 0;
@@ -241,7 +283,16 @@ int v7fs_mkfs(uint32_t fssize, uint32_t isize, const struct v7fs_flparams *flpar
     fp->s_n = (int16_t)fn;
     fp->s_m = (int16_t)fm;
     fp->s_tfree = 0;
+#ifdef MUTOS1700
+    /* MUTOS maintains s_tfree and s_tinode.  s_tfree is counted up by
+     * v7_free() while the free list is built (and down by v7_alloc()
+     * for the root directory).  All inodes except 1 (bad block file)
+     * and 2 (root directory) are free. */
+    fp->s_tinode = (v7_ino_t)(isize * INOPB - 2);
+    fp->s_clean = S_CLEAN;
+#else
     fp->s_tinode = 0;
+#endif
     fp->s_time = wswap_int32(v7_time);
     fp->s_fmod = 1;
 
@@ -1197,15 +1248,15 @@ int v7fs_statfs(const char *pathname, struct statvfs *statvfsbuf)
 
     fp = v7_getfs(v7_rootdev);
 
-    statvfsbuf->f_bsize = 512;
-    statvfsbuf->f_frsize = 512;
+    statvfsbuf->f_bsize = BSIZE;
+    statvfsbuf->f_frsize = BSIZE;
     statvfsbuf->f_blocks = wswap_int32(fp->s_fsize);
     statvfsbuf->f_files = (fp->s_isize - 2) * INOPB;
     statvfsbuf->f_namemax = DIRSIZ;
 
     /* count the number of free blocks.
      *
-     * The freelist consist of a table of NICFREE (50) block numbers located
+     * The freelist consist of a table of NICFREE (50; 100 for MUTOS) block numbers located
      * in the filesystem superblock (fp->s_free).  Each entry in this table
      * can contain the block number of a free block.  The number of entries
      * that actually contain free block numbers (starting at index 0 in the
@@ -1529,3 +1580,12 @@ exit:
     free(pathnamecopy);
     return res;
 }
+
+#ifdef MUTOS1700
+/* MUTOS 1700 superblock layout check (matches the v7_mutos Linux module:
+ * s_time at 614, s_tfree at 618, s_clean at 640). */
+_Static_assert(offsetof(struct v7_filsys, s_time) == 614, "bad MUTOS superblock layout");
+_Static_assert(offsetof(struct v7_filsys, s_tfree) == 618, "bad MUTOS superblock layout");
+_Static_assert(offsetof(struct v7_filsys, s_clean) == 640, "bad MUTOS superblock layout");
+_Static_assert(sizeof(struct v7_fblk) == 2 + 4*NICFREE, "bad MUTOS fblk layout");
+#endif

@@ -128,6 +128,33 @@ ALL_PROGS += $(V7FS_PROG)
 ALL_OUTPUTS += $(V7FS_PROG) $(V7FS_PROG).map $(V7FS_OBJS) $(V7_OBJS) $(V7FS_DEPS) $(V7_DEPS)
 
 
+########### MUTOS 1700 (v7 with 1K blocks) ###########
+
+# MUTOS 1700 uses the v7 filesystem code compiled with -DMUTOS1700, which
+# selects 1024-byte blocks and the MUTOS superblock layout.  Objects are
+# built in a separate directory so they don't clash with the v7 build.
+
+MUTOSFS_PROG = mutosfs
+MUTOS_OBJDIR = build/mutos
+
+MUTOS_OBJS = $(addprefix $(MUTOS_OBJDIR)/,$(V7_SRC:.c=.o))
+MUTOS_DEPS = $(MUTOS_OBJS:.o=.d)
+MUTOSFS_OBJS = $(addprefix $(MUTOS_OBJDIR)/,$(V7FS_SRC:.c=.o))
+MUTOSFS_DEPS = $(MUTOSFS_OBJS:.o=.d)
+
+$(MUTOS_OBJDIR)/%.o : %.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CPPFLAGS) -DMUTOS1700 -I./ancient-src/v7 $(CFLAGS) -c -o $@ $<
+
+-include $(MUTOS_DEPS) $(MUTOSFS_DEPS)
+
+$(MUTOSFS_PROG) : $(MUTOSFS_OBJS) $(MUTOS_OBJS)
+	$(CC) -o $@ $(LD_MAP_FLAG) $^ $(LIBS)
+
+ALL_PROGS += $(MUTOSFS_PROG)
+ALL_OUTPUTS += $(MUTOSFS_PROG) $(MUTOSFS_PROG).map $(MUTOSFS_OBJS) $(MUTOS_OBJS) $(MUTOSFS_DEPS) $(MUTOS_DEPS)
+
+
 ############### 2.9 BSD ################
 
 BSD29FS_PROG = bsd29fs

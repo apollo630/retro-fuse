@@ -224,10 +224,15 @@ static int16_t v7_dsk_strategy(struct v7_buf *bp)
     /* perform a synchronous read/write of the underlying device/image file
        by forwarding the operation to the dskio layer. */
     int ioRes;
+    /* convert the filesystem block number (BSIZE units) to a disk block
+       number (DSK_BLKSIZE units).  This is a no-op for 512-byte blocks, and
+       the equivalent of fsbtodb() for filesystems with larger blocks (e.g.
+       MUTOS 1700). */
+    off_t dskblkno = (off_t)bp->b_blkno * (BSIZE / DSK_BLKSIZE);
     if ((bp->b_flags & B_READ) != 0)
-        ioRes = dsk_read(bp->b_blkno, bp->b_un.b_addr, bp->b_bcount);
+        ioRes = dsk_read(dskblkno, bp->b_un.b_addr, bp->b_bcount);
     else
-        ioRes = dsk_write(bp->b_blkno, bp->b_un.b_addr, bp->b_bcount);
+        ioRes = dsk_write(dskblkno, bp->b_un.b_addr, bp->b_bcount);
     if (ioRes != 0)
         bp->b_flags |= B_ERROR;
 

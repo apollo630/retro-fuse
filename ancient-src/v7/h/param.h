@@ -72,6 +72,17 @@
  */
 
 #define	NBPW	sizeof(int16_t)	/* number of bytes in an integer */
+#ifdef MUTOS1700
+/* MUTOS 1700 (Robotron A7100/A7150) uses 1024-byte file system blocks.
+ * Values taken from the MUTOS kernel's h/param.h. */
+#define	BSIZE	1024		/* size of secondary block (bytes) */
+#define	BSLOP	0		/* In case some device needs bigger buffers */
+#define	NINDIR	(BSIZE/sizeof(v7_daddr_t))
+#define	BMASK	01777		/* BSIZE-1 */
+#define	BSHIFT	10		/* LOG2(BSIZE) */
+#define	NMASK	0377		/* NINDIR-1 */
+#define	NSHIFT	8		/* LOG2(NINDIR) */
+#else
 #define	BSIZE	512		/* size of secondary block (bytes) */
 /* BSLOP can be 0 unless you have a TIU/Spider */
 #define	BSLOP	2		/* In case some device needs bigger buffers */
@@ -80,6 +91,7 @@
 #define	BSHIFT	9		/* LOG2(BSIZE) */
 #define	NMASK	0177		/* NINDIR-1 */
 #define	NSHIFT	7		/* LOG2(NINDIR) */
+#endif
 #define	USIZE	16		/* size of user block (*64) */
 #define	UBASE	0140000		/* abs. addr of user block */
 #define	NULL	0
@@ -89,7 +101,11 @@
 #define	SUPERB	((v7_daddr_t)1)	/* block number of the super block */
 #define	DIRSIZ	14		/* max characters per directory */
 #define	NICINOD	100		/* number of superblock inodes */
+#ifdef MUTOS1700
+#define	NICFREE	100		/* number of superblock free blocks */
+#else
 #define	NICFREE	50		/* number of superblock free blocks */
+#endif
 #define	INFSIZE	138		/* size of per-proc info for users */
 #define	CBSIZE	14		/* number of chars in a clist block */
 #define	CROUND	017		/* clist rounding: sizeof(int *) + CBSIZE - 1*/
@@ -101,6 +117,16 @@
 #define	ctos(x)	((x+127)/128)
 #define stoc(x) ((x)*128)
 
+#ifdef MUTOS1700
+/* Core clicks (64 bytes) to disk blocks */
+#define	ctod(x)	((x+15)>>4)
+
+/* inumber to disk address (16 inodes per block) */
+#define	itod(x)	(daddr_t)(((((uint16_t)x)+31)>>4))
+
+/* inumber to disk offset */
+#define	itoo(x)	(int16_t)((x+31)&017)
+#else
 /* Core clicks (64 bytes) to disk blocks */
 #define	ctod(x)	((x+7)>>3)
 
@@ -109,6 +135,7 @@
 
 /* inumber to disk offset */
 #define	itoo(x)	(int16_t)((x+15)&07)
+#endif
 
 /* clicks to bytes */
 #define	ctob(x)	(x<<6)
