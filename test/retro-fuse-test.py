@@ -128,10 +128,10 @@ elif fsHandlerBaseName == 'bsd29fs':
     testSuite = unittest.TestLoader().loadTestsFromModule(BSD29Tests)
 elif fsHandlerBaseName == 'v7fs':
     import V7Tests
-    import MutosTests
+    import V7BlockSizeTests
     testSuite = unittest.TestLoader().loadTestsFromModule(V7Tests)
-    # v7 filesystems with 1024-byte blocks (MUTOS 1700), -o blocksize=1024
-    testSuite.addTests(unittest.TestLoader().loadTestsFromModule(MutosTests))
+    # other block sizes (-o blocksize) and the MUTOS 1700 layout (-o mutos)
+    testSuite.addTests(unittest.TestLoader().loadTestsFromModule(V7BlockSizeTests))
 elif fsHandlerBaseName == 'v6fs':
     import V6Tests
     testSuite = unittest.TestLoader().loadTestsFromModule(V6Tests)

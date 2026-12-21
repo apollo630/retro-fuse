@@ -121,26 +121,11 @@ $(V7_DEPS) src/v7fs.d src/v7adapt.d : CPPFLAGS += -I./ancient-src/v7
 
 -include $(V7_DEPS) $(V7FS_DEPS)
 
-# The v7 code, v7adapt.c and v7fs.c are compiled a second time with
-# -DMUTOS1700 for filesystems with 1024-byte blocks (MUTOS 1700 layout),
-# selected at runtime with -o blocksize=1024.  mutosrename.h gives the
-# global symbols of this copy a mutos_ prefix.  The objects are built in
-# a separate directory.
-V7K_OBJDIR = build/v7-1k
-V7K_OBJS = $(addprefix $(V7K_OBJDIR)/,$(V7_SRC:.c=.o) src/v7fs.o src/v7adapt.o)
-V7K_DEPS = $(V7K_OBJS:.o=.d)
-
-$(V7K_OBJDIR)/%.o : %.c
-	@mkdir -p $(dir $@)
-	$(CC) $(CPPFLAGS) -DMUTOS1700 -include src/mutosrename.h -I./ancient-src/v7 $(CFLAGS) -c -o $@ $<
-
--include $(V7K_DEPS)
-
-$(V7FS_PROG) : $(V7FS_OBJS) $(V7_OBJS) $(V7K_OBJS)
+$(V7FS_PROG) : $(V7FS_OBJS) $(V7_OBJS)
 	$(CC) -o $@ $(LD_MAP_FLAG) $^ $(LIBS)
 
 ALL_PROGS += $(V7FS_PROG)
-ALL_OUTPUTS += $(V7FS_PROG) $(V7FS_PROG).map $(V7FS_OBJS) $(V7_OBJS) $(V7FS_DEPS) $(V7_DEPS) $(V7K_OBJS) $(V7K_DEPS)
+ALL_OUTPUTS += $(V7FS_PROG) $(V7FS_PROG).map $(V7FS_OBJS) $(V7_OBJS) $(V7FS_DEPS) $(V7_DEPS)
 
 
 ############### 2.9 BSD ################

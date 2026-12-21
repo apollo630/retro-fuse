@@ -51,7 +51,7 @@ alloc(dev_t dev)
 		if ((bp->b_flags&B_ERROR) == 0) {
 			fp->s_nfree = ((FBLKP)(bp->b_un.b_addr))->df_nfree;
 			bcopy((caddr_t)((FBLKP)(bp->b_un.b_addr))->df_free,
-			    (caddr_t)fp->s_free, sizeof(fp->s_free));
+			    (caddr_t)fp->s_free, NICFREE*sizeof(daddr_t));
 		}
 		brelse(bp);
 		fp->s_flock = 0;
@@ -61,19 +61,16 @@ alloc(dev_t dev)
 	}
 	bp = getblk(dev, bno);
 	clrbuf(bp);
-#ifdef MUTOS1700
 	/* MUTOS keeps the total free block count up to date. */
-	if(fp->s_tfree)
+	if(MUTOSFS && fp->s_tfree)
 		fp->s_tfree = wswap_int32(wswap_int32(fp->s_tfree) - 1);
-#endif
 	fp->s_fmod = 1;
 	return(bp);
 
 nospace:
 	fp->s_nfree = 0;
-#ifdef MUTOS1700
-	fp->s_tfree = 0;
-#endif
+	if(MUTOSFS)
+		fp->s_tfree = 0;
 	prdev("no space", dev);
 	u.u_error = ENOSPC;
 	return(NULL);
@@ -106,16 +103,15 @@ free(dev_t dev, daddr_t bno)
 		((FBLKP)(bp->b_un.b_addr))->df_nfree = fp->s_nfree;
 		bcopy((caddr_t)fp->s_free,
 			(caddr_t)((FBLKP)(bp->b_un.b_addr))->df_free,
-			sizeof(fp->s_free));
+			NICFREE*sizeof(daddr_t));
 		fp->s_nfree = 0;
 		bwrite(bp);
 		fp->s_flock = 0;
 		wakeup((caddr_t)&fp->s_flock);
 	}
 	fp->s_free[fp->s_nfree++] = wswap_int32(bno);
-#ifdef MUTOS1700
-	fp->s_tfree = wswap_int32(wswap_int32(fp->s_tfree) + 1);
-#endif
+	if(MUTOSFS)
+		fp->s_tfree = wswap_int32(wswap_int32(fp->s_tfree) + 1);
 	fp->s_fmod = 1;
 }
 
@@ -175,11 +171,9 @@ loop:
 		if(ip->i_mode == 0) {
 			for (i=0; i<NADDR; i++)
 				ip->i_un.i_addr[i] = 0;
-#ifdef MUTOS1700
 			/* MUTOS keeps the total free inode count up to date. */
-			if(fp->s_tinode)
+			if(MUTOSFS && fp->s_tinode)
 				fp->s_tinode--;
-#endif
 			fp->s_fmod = 1;
 			return(ip);
 		}
@@ -223,9 +217,8 @@ loop:
 		goto loop;
 	prdev("Out of inodes", dev);
 	u.u_error = ENOSPC;
-#ifdef MUTOS1700
-	fp->s_tinode = 0;
-#endif
+	if(MUTOSFS)
+		fp->s_tinode = 0;
 	return(NULL);
 }
 
@@ -242,10 +235,10 @@ ifree(dev_t dev, ino_t ino)
 	register struct filsys *fp;
 
 	fp = getfs(dev);
-#ifdef MUTOS1700
-	fp->s_tinode++;
-	fp->s_fmod = 1;	/* added: MUTOS only sets s_fmod below */
-#endif
+	if(MUTOSFS) {
+		fp->s_tinode++;
+		fp->s_fmod = 1;
+	}
 	if(fp->s_ilock)
 		return;
 	if(fp->s_ninode >= NICINOD)
@@ -323,7 +316,7 @@ update()
 				continue;
 			fp->s_fmod = 0;
 			fp->s_time = wswap_int32(time);
-			bcopy((caddr_t)fp, bp->b_un.b_addr, BSIZE);
+			v7_sbpack(fp, bp->b_un.b_addr);	/* was bcopy() */
 			bwrite(bp);
 		}
 	for(ip = &inode[0]; ip < &inode[NINODE]; ip++)

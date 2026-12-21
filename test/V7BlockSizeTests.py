@@ -15,13 +15,13 @@
 #
 
 #
-# @file  Test cases for the retro-fuse v7 handler with -o blocksize=1024
-#        (MUTOS 1700 filesystem layout).
+# @file  Test cases for the retro-fuse v7 handler with block sizes other
+#        than 512 (-o blocksize) and the MUTOS 1700 layout (-o mutos).
 #
-# No MUTOS 1700 simulator is available to the test suite, so instead of
-# checking the filesystem on the original system, the final test reads the
-# image with an independent Python implementation of the MUTOS 1700 on-disk
-# format and checks its consistency (similar to icheck).
+# No simulator is available for these filesystems, so instead of checking
+# the filesystem on an original system, the final test reads the image with
+# an independent Python implementation of the on-disk format and checks its
+# consistency (similar to icheck).
 #
 
 import struct
@@ -31,23 +31,26 @@ from RetroFuseTestBase import RetroFuseTestBase
 
 from __main__ import testOpts
 
-class MutosFsImage:
-    '''Minimal reader for a MUTOS 1700 filesystem image (v7 layout, 1024-byte
-       blocks, NICFREE=100, 16 inodes/block, PDP-11 word order for longs).'''
+class V7FsImage:
+    '''Minimal reader for a v7 filesystem image with any block size, in the
+       v7 (NICFREE 50) or MUTOS 1700 (NICFREE 100, s_clean, s_tfree/s_tinode)
+       superblock layout.  Longs are in PDP-11 word order.'''
 
-    BSIZE = 1024
-    NICFREE = 100
-    INOPB = 16
-    NINDIR = 256
     S_CLEAN = 0o106
     IFMT = 0o170000
     IFDIR = 0o040000
     IFCHR = 0o020000
     IFBLK = 0o060000
 
-    def __init__(self, fileName, offset=0):
+    def __init__(self, fileName, offset=0, bsize=512, mutos=False):
+        '''offset is in 512-byte blocks'''
+        self.BSIZE = bsize
+        self.NICFREE = 100 if mutos else 50
+        self.INOPB = bsize // 64
+        self.NINDIR = bsize // 4
+        self.mutos = mutos
         with open(fileName, 'rb') as f:
-            f.seek(offset * self.BSIZE)
+            f.seek(offset * 512)
             self.img = f.read()
         sb = self.block(1)
         self.isize = struct.unpack_from('<H', sb, 0)[0]
@@ -60,7 +63,7 @@ class MutosFsImage:
         self.time = self.long(sb, o)
         self.tfree = self.long(sb, o + 4)
         self.tinode = struct.unpack_from('<H', sb, o + 8)[0]
-        self.clean = sb[640]
+        self.clean = sb[o + 26] if mutos else None
 
     def block(self, n):
         return self.img[n*self.BSIZE:(n+1)*self.BSIZE]
@@ -119,7 +122,7 @@ class MutosFsImage:
     def check(self):
         '''Checks the image, returns a list of error strings.'''
         errs = []
-        if self.clean != self.S_CLEAN:
+        if self.mutos and self.clean != self.S_CLEAN:
             errs.append('s_clean is 0%o, expected 0%o' % (self.clean, self.S_CLEAN))
         ninodes = (self.isize - 2) * self.INOPB
         used = {}
@@ -146,21 +149,24 @@ class MutosFsImage:
         missing = (self.fsize - self.isize) - len(used) - len(set(freeBlocks))
         if missing != 0:
             errs.append('%d blocks missing' % missing)
-        if self.tfree != len(freeBlocks):
+        if self.mutos and self.tfree != len(freeBlocks):
             errs.append('s_tfree is %d, free list has %d blocks' % (self.tfree, len(freeBlocks)))
-        if self.tinode != freeInodes:
+        if self.mutos and self.tinode != freeInodes:
             errs.append('s_tinode is %d, %d inodes are free' % (self.tinode, freeInodes))
         return errs
 
 
-class MutosFileIOTests(RetroFuseTestBase, FileIOTests, unittest.TestCase):
-    '''File I/O tests for retro-fuse v7 handler with 1024-byte blocks (MUTOS 1700).
+class V7BlockSizeTestBase(RetroFuseTestBase, FileIOTests):
+    '''Common code for the file I/O tests with other block sizes.
        Note that the majority of tests are implemented in the FileIOTests base class.
     '''
 
     fsInitOpts = [ '-oinitfs' ]
-    # fssize and fsoffset are in 512-byte blocks (40000 / 100 1K blocks)
-    fsMountOpts = [ '-oblocksize=1024,fssize=80000,fsoffset=200,use_ino' ]
+    blockSize = 512
+    mutos = False
+    # fssize and fsoffset are in 512-byte blocks for every block size
+    fsSize = 80000
+    fsOffset = 200
 
     @classmethod
     def setUpClass(cls):
@@ -176,14 +182,27 @@ class MutosFileIOTests(RetroFuseTestBase, FileIOTests, unittest.TestCase):
 
     def test_99_FilesystemCheck(self):
         '''Filesystem Check
-           Reads the filesystem image with an independent MUTOS 1700 reader
-           and checks block allocation, the free list, s_tfree, s_tinode and
-           s_clean.
+           Reads the filesystem image with an independent reader and checks
+           block allocation and the free list (and, for MUTOS, s_tfree,
+           s_tinode and s_clean).
            '''
 
         type(self).unmountFS()
 
-        fs = MutosFsImage(self.fsImage, offset=100)
-        self.assertEqual(fs.fsize, 40000)
+        fs = V7FsImage(self.fsImage, offset=self.fsOffset, bsize=self.blockSize, mutos=self.mutos)
+        self.assertEqual(fs.fsize, self.fsSize * 512 // self.blockSize)
         errs = fs.check()
         self.assertEqual(errs, [])
+
+
+class V7MutosFileIOTests(V7BlockSizeTestBase, unittest.TestCase):
+    '''File I/O tests for retro-fuse v7 handler, MUTOS 1700 layout (-o mutos, 1024-byte blocks).'''
+    blockSize = 1024
+    mutos = True
+    fsMountOpts = [ '-omutos,fssize=80000,fsoffset=200,use_ino' ]
+
+
+class V7Block2KFileIOTests(V7BlockSizeTestBase, unittest.TestCase):
+    '''File I/O tests for retro-fuse v7 handler with 2048-byte blocks (-o blocksize=2048).'''
+    blockSize = 2048
+    fsMountOpts = [ '-oblocksize=2048,fssize=80000,fsoffset=200,use_ino' ]

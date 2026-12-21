@@ -29,13 +29,8 @@ struct statvfs;
 
 enum {
 
-    /** Filesystem block size
-     */
-#ifdef MUTOS1700
-    V7FS_BLOCK_SIZE         = 1024,
-#else
-    V7FS_BLOCK_SIZE         = 512,
-#endif
+    /* Filesystem sizes are in filesystem blocks, whose size is set with
+     * v7fs_setfsparams() (512 bytes by default). */
 
     /** Maximum filesystem size, in blocks.
      *  Limited to 2^24-1 due to 3-byte block numbers used in on-disk inode structure.
@@ -46,19 +41,6 @@ enum {
      *  (boot block + superblock + inode block + root directory block + 1 block for file data)
      */
     V7FS_MIN_FS_SIZE        = 5,
-
-    /** Number of inodes per block.
-     */
-#ifdef MUTOS1700
-    V7FS_INODES_PER_BLOCK   = 16,
-#else
-    V7FS_INODES_PER_BLOCK   = 8,
-#endif
-
-    /** Maximum size of the inode table, in blocks.
-     *  Limited to 8192 due to 2-byte inode number used in on-disk directory structure.
-     */
-    V7FS_MAX_ITABLE_SIZE    = 65536/V7FS_INODES_PER_BLOCK,
 
     /** Minimum size of the inode table, in blocks.
      */
@@ -71,6 +53,15 @@ enum {
     /** Maximum value for freelist interleave parameter n
      */
     V7FS_MAXFN = 500,
+
+    /** Default filesystem block size (see v7fs_setfsparams())
+     */
+    V7FS_DEFAULT_BLOCK_SIZE = 512,
+
+    /** Superblock layouts (see v7fs_setfsparams())
+     */
+    V7FS_LAYOUT_V7          = 0,
+    V7FS_LAYOUT_MUTOS       = 1,
 };
 
 /** Free list interleave parameters */
@@ -82,6 +73,9 @@ struct v7fs_flparams
 
 typedef int (*v7fs_enum_dir_funct)(const char *entryname, const struct stat *statbuf, void *context);
 
+extern int v7fs_setfsparams(uint32_t blocksize, int layout);
+extern uint32_t v7fs_blocksize();
+extern uint32_t v7fs_maxitablesize();
 extern int v7fs_init(int readonly);
 extern int v7fs_shutdown();
 extern int v7fs_mkfs(uint32_t fssize, uint32_t isize, const struct v7fs_flparams *flparams);
@@ -111,52 +105,5 @@ extern int v7fs_setreuid(uid_t ruid, uid_t euid);
 extern int v7fs_setregid(gid_t rgid, gid_t egid);
 extern int v7fs_adduidmap(uid_t hostuid, uint32_t fsuid);
 extern int v7fs_addgidmap(uid_t hostgid, uint32_t fsgid);
-
-/** Table of the filesystem functions of one v7fs variant.
- *
- * The v7fs program contains two copies of the v7 filesystem code: one for
- * standard v7 filesystems with 512-byte blocks, and one for filesystems with
- * 1024-byte blocks in the MUTOS 1700 layout (NICFREE 100, 16 inodes per block,
- * s_clean flag).  The FUSE layer picks one of these tables at runtime.
- */
-struct v7fs_ops
-{
-    uint32_t blocksize;         /* filesystem block size in bytes */
-    uint32_t inodesperblock;    /* number of inodes per block */
-    uint32_t maxitablesize;     /* maximum size of the inode table, in blocks */
-    const char *name;           /* name used in messages */
-    int (*op_init)(int readonly);
-    int (*op_shutdown)();
-    int (*op_mkfs)(uint32_t fssize, uint32_t isize, const struct v7fs_flparams *flparams);
-    int (*op_open)(const char * name, int flags, mode_t mode);
-    int (*op_close)(int fd);
-    int (*op_link)(const char *oldpath, const char *newpath);
-    int (*op_mknod)(const char *pathname, mode_t mode, dev_t dev);
-    ssize_t (*op_pread)(int fd, void *buf, size_t count, off_t offset);
-    ssize_t (*op_pwrite)(int fd, const void *buf, size_t count, off_t offset);
-    int (*op_truncate)(const char *pathname, off_t length);
-    int (*op_stat)(const char *pathname, struct stat *statbuf);
-    int (*op_unlink)(const char *pathname);
-    int (*op_rename)(const char *oldpath, const char *newpath);
-    int (*op_chmod)(const char *pathname, mode_t mode);
-    int (*op_chown)(const char *pathname, uid_t owner, gid_t group);
-    int (*op_utimens)(const char *filename, const struct timespec times[2]);
-    int (*op_access)(const char *pathname, int mode);
-    int (*op_mkdir)(const char *pathname, mode_t mode);
-    int (*op_rmdir)(const char *pathname);
-    int (*op_enumdir)(const char *pathname, v7fs_enum_dir_funct enum_funct, void *context);
-    int (*op_sync)();
-    int (*op_statfs)(const char *pathname, struct statvfs *buf);
-    int (*op_setreuid)(uid_t ruid, uid_t euid);
-    int (*op_setregid)(gid_t rgid, gid_t egid);
-    int (*op_adduidmap)(uid_t hostuid, uint32_t fsuid);
-    int (*op_addgidmap)(uid_t hostgid, uint32_t fsgid);
-};
-
-/** Standard v7 filesystem, 512-byte blocks. */
-extern const struct v7fs_ops v7fs_ops512;
-
-/** v7 filesystem with 1024-byte blocks (MUTOS 1700 layout). */
-extern const struct v7fs_ops v7fs_ops1024;
 
 #endif /* __V7FS_H__ */

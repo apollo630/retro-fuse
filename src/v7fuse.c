@@ -40,32 +40,28 @@ struct adddir_context {
 
 const uint32_t retrofuse_maxuidgid = V7FS_MAX_UID_GID;
 
-/* The v7fs variant in use, selected by the -o blocksize option. */
-static const struct v7fs_ops *v7fs = &v7fs_ops512;
-
-/* Select the v7fs variant for the block size given with -o blocksize. */
-static int selectvariant(const struct retrofuse_config *cfg)
+/* Set the filesystem block size and superblock layout from the
+   -o blocksize and -o mutos options.  -o mutos implies a block size
+   of 1024 unless -o blocksize is given. */
+static int setfsparams(const struct retrofuse_config *cfg)
 {
-    switch (cfg->blocksize) {
-    case 0:
-    case 512:
-        v7fs = &v7fs_ops512;
-        return 0;
-    case 1024:
-        v7fs = &v7fs_ops1024;
-        return 0;
-    default:
-        fprintf(stderr, "%s: ERROR: Unsupported block size: %" PRIu32 " (expected 512 or 1024)\n",
-                retrofuse_cmdname, cfg->blocksize);
+    uint32_t blocksize = cfg->blocksize;
+    if (blocksize == 0)
+        blocksize = cfg->mutos ? 1024 : V7FS_DEFAULT_BLOCK_SIZE;
+    int res = v7fs_setfsparams(blocksize, cfg->mutos ? V7FS_LAYOUT_MUTOS : V7FS_LAYOUT_V7);
+    if (res != 0) {
+        fprintf(stderr, "%s: ERROR: Unsupported block size: %" PRIu32 " (expected 512, 1024, 2048 or 4096)\n",
+                retrofuse_cmdname, blocksize);
         return -1;
     }
+    return 0;
 }
 
 /* Convert a size in 512-byte disk blocks (the unit of the fssize option)
    to filesystem blocks. */
 static inline uint32_t dskblktofsblk(uint32_t dskblk)
 {
-    return dskblk / (v7fs->blocksize / DSK_BLKSIZE);
+    return dskblk / (v7fs_blocksize() / DSK_BLKSIZE);
 }
 
 int retrofuse_parseinitfsopt(struct retrofuse_config *cfg, const char *arg)
@@ -105,7 +101,7 @@ int retrofuse_parseinitfsopt(struct retrofuse_config *cfg, const char *arg)
 
 int retrofuse_checkinitfsconfig(const struct retrofuse_config * cfg)
 {
-    if (selectvariant(cfg) != 0)
+    if (setfsparams(cfg) != 0)
         return -1;
 
     /* if given, verify that the fssize argument is within range. */
@@ -113,12 +109,12 @@ int retrofuse_checkinitfsconfig(const struct retrofuse_config * cfg)
     if (cfg->fssize != 0) {
         if (fssize < V7FS_MIN_FS_SIZE) {
             fprintf(stderr, "%s: ERROR: Filesystem size is too small (must be >= %d %" PRIu32 "-byte blocks).\n",
-                    retrofuse_cmdname, V7FS_MIN_FS_SIZE, v7fs->blocksize);
+                    retrofuse_cmdname, V7FS_MIN_FS_SIZE, v7fs_blocksize());
             return -1;
         }
         if (fssize > V7FS_MAX_FS_SIZE) {
             fprintf(stderr, "%s: ERROR: Filesystem size is too big (must be <= %d %" PRIu32 "-byte blocks).\n",
-                    retrofuse_cmdname, V7FS_MAX_FS_SIZE, v7fs->blocksize);
+                    retrofuse_cmdname, V7FS_MAX_FS_SIZE, v7fs_blocksize());
             return -1;
         }
     }
@@ -130,9 +126,9 @@ int retrofuse_checkinitfsconfig(const struct retrofuse_config * cfg)
                     retrofuse_cmdname, V7FS_MIN_ITABLE_SIZE);
             return -1;
         }
-        if (cfg->initfsparams.isize > v7fs->maxitablesize) {
+        if (cfg->initfsparams.isize > v7fs_maxitablesize()) {
             fprintf(stderr, "%s: ERROR: Specified inode table size is too big (must be <= %" PRIu32 " blocks).\n",
-                    retrofuse_cmdname, v7fs->maxitablesize);
+                    retrofuse_cmdname, v7fs_maxitablesize());
             return -1;
         }
         if (cfg->fssize != 0 && cfg->initfsparams.isize > (fssize - 4)) {
@@ -149,12 +145,12 @@ int retrofuse_initfs(const struct retrofuse_config * cfg)
 {
     int res;
 
-    if (selectvariant(cfg) != 0)
+    if (setfsparams(cfg) != 0)
         return -1;
 
     /* initialize the new filesystem with the specified parameters. */
     struct v7fs_flparams flparams = { .n = cfg->initfsparams.n, .m = cfg->initfsparams.m };
-    res = v7fs->op_mkfs(dskblktofsblk(cfg->fssize), cfg->initfsparams.isize, &flparams);
+    res = v7fs_mkfs(dskblktofsblk(cfg->fssize), cfg->initfsparams.isize, &flparams);
     if (res != 0) {
         fprintf(stderr, "%s: ERROR: Failed to initialize filesystem: %s\n", retrofuse_cmdname, strerror(-res));
         return -1;
@@ -163,31 +159,27 @@ int retrofuse_initfs(const struct retrofuse_config * cfg)
     return 0;
 }
 
-/* id maps are added to both variants because they may be given before
-   the -o blocksize option. */
 int retrofuse_adduidmap(uid_t hostid, uint32_t fsid)
 {
-    int res = v7fs_ops512.op_adduidmap(hostid, fsid);
-    return (res != 0) ? res : v7fs_ops1024.op_adduidmap(hostid, fsid);
+    return v7fs_adduidmap(hostid, fsid);
 }
 
 int retrofuse_addgidmap(gid_t hostid, uint32_t fsid)
 {
-    int res = v7fs_ops512.op_addgidmap(hostid, fsid);
-    return (res != 0) ? res : v7fs_ops1024.op_addgidmap(hostid, fsid);
+    return v7fs_addgidmap(hostid, fsid);
 }
 
 int retrofuse_mount(const struct retrofuse_config * cfg)
 {
     int res;
 
-    if (selectvariant(cfg) != 0)
+    if (setfsparams(cfg) != 0)
         return -1;
 
     /* 'mount' the v7 filesystem */
-    res = v7fs->op_init(cfg->readonly);
+    res = v7fs_init(cfg->readonly);
     if (res != 0) {
-        fprintf(stderr, "%s: ERROR: Failed to mount %s filesystem: %s\n", retrofuse_cmdname, v7fs->name, strerror(-res));
+        fprintf(stderr, "%s: ERROR: Failed to mount v7 filesystem: %s\n", retrofuse_cmdname, strerror(-res));
         return -1;
     }
 
@@ -225,15 +217,19 @@ void retrofuse_showhelp()
         "        Multiple map options may be given, up to a limit of 100.\n"
         "\n"
         "  -o blocksize=<bytes>\n"
-        "        Block size of the filesystem: 512 (standard v7, the default) or\n"
-        "        1024.  A block size of 1024 selects the MUTOS 1700 filesystem layout\n"
-        "        (100 free block entries in the superblock and free list blocks,\n"
-        "        16 inodes per block, s_clean flag).  A filesystem with block size\n"
-        "        1024 that was not cleanly unmounted can only be mounted with -o ro.\n"
+        "        Block size of the filesystem: 512 (standard v7, the default),\n"
+        "        1024, 2048 or 4096.\n"
+        "\n"
+        "  -o mutos\n"
+        "        Use the MUTOS 1700 superblock layout: 100 entries in the free block\n"
+        "        lists (v7: 50) and an s_clean flag; s_tfree and s_tinode are kept\n"
+        "        up to date.  Implies -o blocksize=1024 unless a block size is given.\n"
+        "        A MUTOS filesystem that was not cleanly unmounted can only be\n"
+        "        mounted with -o ro.\n"
         "\n"
         "  -o fssize=<blocks>\n"
-        "        The size of the filesystem, in 512-byte blocks (also when the\n"
-        "        block size is 1024). This is used to\n"
+        "        The size of the filesystem, in 512-byte blocks, whatever the\n"
+        "        filesystem block size. This is used to\n"
         "        constrain I/O on the underlying device/image file.  Defaults to the\n"
         "        size given in the filesystem superblock.\n"
         "\n"
@@ -249,7 +245,7 @@ void retrofuse_showhelp()
         "        the filesystem must be specified via the -ofssize option.\n"
         "\n"
         "        isize gives the size of the filesystem's inode table in filesystem\n"
-        "        blocks (8 inodes per 512-byte block, 16 per 1024-byte block).  If not specified, or if 0 is given,\n"
+        "        blocks (8 inodes per 512 bytes).  If not specified, or if 0 is given,\n"
         "        an appropriate inode table size is computed automatically from the size\n"
         "        of the filesystem, using the logic found in the original v7 mkfs command.\n"
         "\n"
@@ -306,8 +302,8 @@ static inline void setfscontext()
 
     /* Set the real and effective uid/gid for v7 filesystem operations
        to the values from the FUSE client process.  */
-    v7fs->op_setreuid(context->uid, context->uid);
-    v7fs->op_setregid(context->gid, context->gid);
+    v7fs_setreuid(context->uid, context->uid);
+    v7fs_setregid(context->gid, context->gid);
 }
 
 static void * retrofuse_init(struct fuse_conn_info * conn)
@@ -321,20 +317,20 @@ static void * retrofuse_init(struct fuse_conn_info * conn)
 
 static void retrofuse_destroy(void * userdata)
 {
-    v7fs->op_shutdown();
+    v7fs_shutdown();
     dsk_close();
 }
 
 static int retrofuse_getattr(const char *pathname, struct stat *statbuf)
 {
     setfscontext();
-    return v7fs->op_stat(pathname, statbuf);
+    return v7fs_stat(pathname, statbuf);
 }
 
 static int retrofuse_access(const char *pathname, int mode)
 {
     setfscontext();
-    return v7fs->op_access(pathname, mode);
+    return v7fs_access(pathname, mode);
 }
 
 static int retrofuse_filldir(const char *entryname, const struct stat *statbuf, void *_context)
@@ -351,13 +347,13 @@ static int retrofuse_readdir(const char *pathname, void *buf, fuse_fill_dir_t fi
         .filler = filler
     };
     setfscontext();
-    return v7fs->op_enumdir(pathname, retrofuse_filldir, &context);
+    return v7fs_enumdir(pathname, retrofuse_filldir, &context);
 }
 
 static int retrofuse_open(const char *pathname, struct fuse_file_info *fi)
 {
     setfscontext();
-    int res = v7fs->op_open(pathname, fi->flags, 0);
+    int res = v7fs_open(pathname, fi->flags, 0);
     if (res < 0)
         return res;
     fi->fh = (uint64_t)res;
@@ -367,99 +363,99 @@ static int retrofuse_open(const char *pathname, struct fuse_file_info *fi)
 static int retrofuse_read(const char *pathname, char *buf, size_t size, off_t offset, struct fuse_file_info *fi)
 {
     setfscontext();
-    return v7fs->op_pread((int)fi->fh, buf, size, offset);
+    return v7fs_pread((int)fi->fh, buf, size, offset);
 }
 
 static int retrofuse_write(const char *pathname, const char *buf, size_t size, off_t offset, struct fuse_file_info *fi)
 {
     setfscontext();
-    return v7fs->op_pwrite((int)fi->fh, buf, size, offset);
+    return v7fs_pwrite((int)fi->fh, buf, size, offset);
 }
 
 static int retrofuse_truncate(const char *pathname, off_t length)
 {
     setfscontext();
-    return v7fs->op_truncate(pathname, length);
+    return v7fs_truncate(pathname, length);
 }
 
 static int retrofuse_flush(const char *pathname, struct fuse_file_info *fi)
 {
     setfscontext();
-    v7fs->op_sync();
+    v7fs_sync();
     return 0;
 }
 
 static int retrofuse_fsync(const char *pathname, int datasync, struct fuse_file_info *fi)
 {
     setfscontext();
-    v7fs->op_sync();
+    v7fs_sync();
     return 0;
 }
 
 static int retrofuse_release(const char *pathname, struct fuse_file_info *fi)
 {
     setfscontext();
-    return v7fs->op_close((int)fi->fh);
+    return v7fs_close((int)fi->fh);
 }
 
 static int retrofuse_mknod(const char *pathname, mode_t mode, dev_t dev)
 {
     setfscontext();
-    return v7fs->op_mknod(pathname, mode, dev);
+    return v7fs_mknod(pathname, mode, dev);
 }
 
 static int retrofuse_mkdir(const char *pathname, mode_t mode)
 {
     setfscontext();
-    return v7fs->op_mkdir(pathname, mode);
+    return v7fs_mkdir(pathname, mode);
 }
 
 static int retrofuse_rmdir(const char *pathname)
 {
     setfscontext();
-    return v7fs->op_rmdir(pathname);
+    return v7fs_rmdir(pathname);
 }
 
 static int retrofuse_link(const char *oldpath, const char *newpath)
 {
     setfscontext();
-    return v7fs->op_link(oldpath, newpath);
+    return v7fs_link(oldpath, newpath);
 }
 
 static int retrofuse_unlink(const char *pathname)
 {
     setfscontext();
-    return v7fs->op_unlink(pathname);
+    return v7fs_unlink(pathname);
 }
 
 static int retrofuse_rename(const char *oldpath, const char *newpath)
 {
     setfscontext();
-    return v7fs->op_rename(oldpath, newpath);
+    return v7fs_rename(oldpath, newpath);
 }
 
 static int retrofuse_chmod(const char *pathname, mode_t mode)
 {
     setfscontext();
-    return v7fs->op_chmod(pathname, mode);
+    return v7fs_chmod(pathname, mode);
 }
 
 static int retrofuse_chown(const char *pathname, uid_t uid, gid_t gid)
 {
     setfscontext();
-    return v7fs->op_chown(pathname, uid, gid);
+    return v7fs_chown(pathname, uid, gid);
 }
 
 static int retrofuse_utimens(const char *pathname, const struct timespec tv[2])
 {
     setfscontext();
-    return v7fs->op_utimens(pathname, tv);
+    return v7fs_utimens(pathname, tv);
 }
 
 static int retrofuse_statfs(const char *pathname, struct statvfs *statvfsbuf)
 {
     setfscontext();
-    return v7fs->op_statfs(pathname, statvfsbuf);
+    return v7fs_statfs(pathname, statvfsbuf);
 }
 
 const struct fuse_operations retrofuse_ops = 

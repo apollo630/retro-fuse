@@ -14,11 +14,7 @@ struct dinode
 	time_t	di_mtime;   	/* time last modified */
 	time_t	di_ctime;   	/* time created */
 };
-#ifdef MUTOS1700
-#define	INOPB	16	/* 16 inodes per 1024-byte block */
-#else
-#define	INOPB	8	/* 8 inodes per block */
-#endif
+#define	INOPB	(v7_fsparams.inopb)	/* inodes per block (v7: 8), set at runtime */
 /*
  * the 40 address bytes:
  *	39 used; 13 addresses
