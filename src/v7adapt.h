@@ -56,7 +56,7 @@ extern void v7_refreshclock();
  * constants in param.h and ino.h, set at runtime by v7_setfsparams(). */
 enum {
     V7_MINBSIZE = 512,      /* smallest supported block size */
-    V7_MAXBSIZE = 4096,     /* largest supported block size */
+    V7_MAXBSIZE = 1024,     /* largest supported block size */
     V7_MAXNICFREE = 100,    /* largest supported NICFREE */
 };
 struct v7_fsparams {

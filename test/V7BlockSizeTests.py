@@ -164,9 +164,9 @@ class V7BlockSizeTestBase(RetroFuseTestBase, FileIOTests):
     fsInitOpts = [ '-oinitfs' ]
     blockSize = 512
     mutos = False
-    # fssize and fsoffset are in 512-byte blocks for every block size
-    fsSize = 80000
-    fsOffset = 200
+    # fssize and fsoffset are in filesystem blocks
+    fsSize = 40000
+    fsOffset = 100
 
     @classmethod
     def setUpClass(cls):
@@ -189,8 +189,8 @@ class V7BlockSizeTestBase(RetroFuseTestBase, FileIOTests):
 
         type(self).unmountFS()
 
-        fs = V7FsImage(self.fsImage, offset=self.fsOffset, bsize=self.blockSize, mutos=self.mutos)
-        self.assertEqual(fs.fsize, self.fsSize * 512 // self.blockSize)
+        fs = V7FsImage(self.fsImage, offset=self.fsOffset * self.blockSize // 512, bsize=self.blockSize, mutos=self.mutos)
+        self.assertEqual(fs.fsize, self.fsSize)
         errs = fs.check()
         self.assertEqual(errs, [])
 
@@ -199,10 +199,11 @@ class V7MutosFileIOTests(V7BlockSizeTestBase, unittest.TestCase):
     '''File I/O tests for retro-fuse v7 handler, MUTOS 1700 layout (-o mutos, 1024-byte blocks).'''
     blockSize = 1024
     mutos = True
-    fsMountOpts = [ '-omutos,fssize=80000,fsoffset=200,use_ino' ]
+    fsMountOpts = [ '-omutos,fssize=40000,fsoffset=100,use_ino' ]
 
 
-class V7Block2KFileIOTests(V7BlockSizeTestBase, unittest.TestCase):
-    '''File I/O tests for retro-fuse v7 handler with 2048-byte blocks (-o blocksize=2048).'''
-    blockSize = 2048
-    fsMountOpts = [ '-oblocksize=2048,fssize=80000,fsoffset=200,use_ino' ]
+class V7Block1KFileIOTests(V7BlockSizeTestBase, unittest.TestCase):
+    '''File I/O tests for retro-fuse v7 handler with 1024-byte blocks and the
+       standard v7 superblock layout (-o blocksize=1024).'''
+    blockSize = 1024
+    fsMountOpts = [ '-oblocksize=1024,fssize=40000,fsoffset=100,use_ino' ]

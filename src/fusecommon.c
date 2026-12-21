@@ -200,6 +200,10 @@ int main(int argc, char *argv[])
         cfg.foreground = 1;
     }
 
+    /* verify the filesystem-specific options. */
+    if (retrofuse_checkconfig(&cfg) != 0)
+        goto exit;
+
     /* if requested, call filesystem-specific code to initialize a new filesystem. */
     if (cfg.initfs) {
 
