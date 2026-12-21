@@ -1582,6 +1582,47 @@ exit:
 }
 
 #ifdef MUTOS1700
+#define V7FS_OPS v7fs_ops1024
+#define V7FS_OPS_NAME "v7 (1024-byte blocks, MUTOS 1700)"
+#else
+#define V7FS_OPS v7fs_ops512
+#define V7FS_OPS_NAME "v7"
+#endif
+
+const struct v7fs_ops V7FS_OPS = {
+    .blocksize = V7FS_BLOCK_SIZE,
+    .inodesperblock = V7FS_INODES_PER_BLOCK,
+    .maxitablesize = V7FS_MAX_ITABLE_SIZE,
+    .name = V7FS_OPS_NAME,
+    .op_init = v7fs_init,
+    .op_shutdown = v7fs_shutdown,
+    .op_mkfs = v7fs_mkfs,
+    .op_open = v7fs_open,
+    .op_close = v7fs_close,
+    .op_link = v7fs_link,
+    .op_mknod = v7fs_mknod,
+    .op_pread = v7fs_pread,
+    .op_pwrite = v7fs_pwrite,
+    .op_truncate = v7fs_truncate,
+    .op_stat = v7fs_stat,
+    .op_unlink = v7fs_unlink,
+    .op_rename = v7fs_rename,
+    .op_chmod = v7fs_chmod,
+    .op_chown = v7fs_chown,
+    .op_utimens = v7fs_utimens,
+    .op_access = v7fs_access,
+    .op_mkdir = v7fs_mkdir,
+    .op_rmdir = v7fs_rmdir,
+    .op_enumdir = v7fs_enumdir,
+    .op_sync = v7fs_sync,
+    .op_statfs = v7fs_statfs,
+    .op_setreuid = v7fs_setreuid,
+    .op_setregid = v7fs_setregid,
+    .op_adduidmap = v7fs_adduidmap,
+    .op_addgidmap = v7fs_addgidmap,
+};
+
+#ifdef MUTOS1700
 /* MUTOS 1700 superblock layout check (matches the v7_mutos Linux module:
  * s_time at 614, s_tfree at 618, s_clean at 640). */
 _Static_assert(offsetof(struct v7_filsys, s_time) == 614, "bad MUTOS superblock layout");

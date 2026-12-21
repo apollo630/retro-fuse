@@ -128,16 +128,16 @@ elif fsHandlerBaseName == 'bsd29fs':
     testSuite = unittest.TestLoader().loadTestsFromModule(BSD29Tests)
 elif fsHandlerBaseName == 'v7fs':
     import V7Tests
-    testSuite = unittest.TestLoader().loadTestsFromModule(V7Tests)
-elif fsHandlerBaseName == 'mutosfs':
     import MutosTests
-    testSuite = unittest.TestLoader().loadTestsFromModule(MutosTests)
+    testSuite = unittest.TestLoader().loadTestsFromModule(V7Tests)
+    # v7 filesystems with 1024-byte blocks (MUTOS 1700), -o blocksize=1024
+    testSuite.addTests(unittest.TestLoader().loadTestsFromModule(MutosTests))
 elif fsHandlerBaseName == 'v6fs':
     import V6Tests
     testSuite = unittest.TestLoader().loadTestsFromModule(V6Tests)
 else:
     print(f'{scriptName}: Unknown filesystem handler: {testOpts.fsHandler}', file=sys.stderr)
-    print('Expected a file named v6fs, v7fs, mutosfs, bsd29fs or bsd211fs', file=sys.stderr)
+    print('Expected a file named v6fs, v7fs, bsd29fs or bsd211fs', file=sys.stderr)
     sys.exit(1)
 
 # Run the tests

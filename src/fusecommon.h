@@ -32,6 +32,7 @@ struct retrofuse_config {
     const char *dskfilename;
     uint32_t fssize;
     uint32_t fsoffset;
+    uint32_t blocksize; /* filesystem block size from -o blocksize, 0 if not given */
     const char *mountpoint;
     int overwrite;
     int readonly;

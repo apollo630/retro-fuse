@@ -15,7 +15,8 @@
 #
 
 #
-# @file  Test cases for testing the retro-fuse MUTOS 1700 filesystem handler.
+# @file  Test cases for the retro-fuse v7 handler with -o blocksize=1024
+#        (MUTOS 1700 filesystem layout).
 #
 # No MUTOS 1700 simulator is available to the test suite, so instead of
 # checking the filesystem on the original system, the final test reads the
@@ -153,13 +154,13 @@ class MutosFsImage:
 
 
 class MutosFileIOTests(RetroFuseTestBase, FileIOTests, unittest.TestCase):
-    '''File I/O tests for retro-fuse MUTOS 1700 filesystem handler.
+    '''File I/O tests for retro-fuse v7 handler with 1024-byte blocks (MUTOS 1700).
        Note that the majority of tests are implemented in the FileIOTests base class.
     '''
 
     fsInitOpts = [ '-oinitfs' ]
-    # fssize and fsoffset are in 1K-byte blocks
-    fsMountOpts = [ '-ofssize=40000,fsoffset=100,use_ino' ]
+    # fssize and fsoffset are in 512-byte blocks (40000 / 100 1K blocks)
+    fsMountOpts = [ '-oblocksize=1024,fssize=80000,fsoffset=200,use_ino' ]
 
     @classmethod
     def setUpClass(cls):

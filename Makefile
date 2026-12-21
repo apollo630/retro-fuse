@@ -121,38 +121,26 @@ $(V7_DEPS) src/v7fs.d src/v7adapt.d : CPPFLAGS += -I./ancient-src/v7
 
 -include $(V7_DEPS) $(V7FS_DEPS)
 
-$(V7FS_PROG) : $(V7FS_OBJS) $(V7_OBJS)
+# The v7 code, v7adapt.c and v7fs.c are compiled a second time with
+# -DMUTOS1700 for filesystems with 1024-byte blocks (MUTOS 1700 layout),
+# selected at runtime with -o blocksize=1024.  mutosrename.h gives the
+# global symbols of this copy a mutos_ prefix.  The objects are built in
+# a separate directory.
+V7K_OBJDIR = build/v7-1k
+V7K_OBJS = $(addprefix $(V7K_OBJDIR)/,$(V7_SRC:.c=.o) src/v7fs.o src/v7adapt.o)
+V7K_DEPS = $(V7K_OBJS:.o=.d)
+
+$(V7K_OBJDIR)/%.o : %.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CPPFLAGS) -DMUTOS1700 -include src/mutosrename.h -I./ancient-src/v7 $(CFLAGS) -c -o $@ $<
+
+-include $(V7K_DEPS)
+
+$(V7FS_PROG) : $(V7FS_OBJS) $(V7_OBJS) $(V7K_OBJS)
 	$(CC) -o $@ $(LD_MAP_FLAG) $^ $(LIBS)
 
 ALL_PROGS += $(V7FS_PROG)
-ALL_OUTPUTS += $(V7FS_PROG) $(V7FS_PROG).map $(V7FS_OBJS) $(V7_OBJS) $(V7FS_DEPS) $(V7_DEPS)
-
-
-########### MUTOS 1700 (v7 with 1K blocks) ###########
-
-# MUTOS 1700 uses the v7 filesystem code compiled with -DMUTOS1700, which
-# selects 1024-byte blocks and the MUTOS superblock layout.  Objects are
-# built in a separate directory so they don't clash with the v7 build.
-
-MUTOSFS_PROG = mutosfs
-MUTOS_OBJDIR = build/mutos
-
-MUTOS_OBJS = $(addprefix $(MUTOS_OBJDIR)/,$(V7_SRC:.c=.o))
-MUTOS_DEPS = $(MUTOS_OBJS:.o=.d)
-MUTOSFS_OBJS = $(addprefix $(MUTOS_OBJDIR)/,$(V7FS_SRC:.c=.o))
-MUTOSFS_DEPS = $(MUTOSFS_OBJS:.o=.d)
-
-$(MUTOS_OBJDIR)/%.o : %.c
-	@mkdir -p $(dir $@)
-	$(CC) $(CPPFLAGS) -DMUTOS1700 -I./ancient-src/v7 $(CFLAGS) -c -o $@ $<
-
--include $(MUTOS_DEPS) $(MUTOSFS_DEPS)
-
-$(MUTOSFS_PROG) : $(MUTOSFS_OBJS) $(MUTOS_OBJS)
-	$(CC) -o $@ $(LD_MAP_FLAG) $^ $(LIBS)
-
-ALL_PROGS += $(MUTOSFS_PROG)
-ALL_OUTPUTS += $(MUTOSFS_PROG) $(MUTOSFS_PROG).map $(MUTOSFS_OBJS) $(MUTOS_OBJS) $(MUTOSFS_DEPS) $(MUTOS_DEPS)
+ALL_OUTPUTS += $(V7FS_PROG) $(V7FS_PROG).map $(V7FS_OBJS) $(V7_OBJS) $(V7FS_DEPS) $(V7_DEPS) $(V7K_OBJS) $(V7K_DEPS)
 
 
 ############### 2.9 BSD ################

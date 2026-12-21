@@ -7,13 +7,14 @@ on modern operating systems. The current version of *retro-fuse* supports mounti
 filesystems created by Fourth-, Fifth-, Sixth-, and Seventh-Edition Research Unix,
 as well as 2.9BSD and 2.11BSD. It can also initialize such filesystems.
 
-This fork adds a `mutosfs` handler for MUTOS 1700, a Seventh-Edition clone for the
-Robotron A7100/A7150. MUTOS 1700 uses the v7 filesystem layout with 1024-byte blocks,
+This fork lets the `v7fs` handler also mount v7 filesystems with 1024-byte blocks in
+the layout used by MUTOS 1700, a Seventh-Edition clone for the Robotron A7100/A7150:
+`v7fs -o blocksize=1024 <image> <mountpoint>`. Besides the block size, this layout has
 100-entry free lists in the superblock, 16 inodes per block and an `s_clean` flag.
-`mutosfs` is the v7 code built with `-DMUTOS1700`; its `fssize`, `fsoffset` and
-`initfs` sizes are in 1K-byte blocks. Like MUTOS itself, it refuses to mount a
-filesystem read-write unless `s_clean` says it was properly unmounted (use `-o ro`
-or fsck it on MUTOS).
+`fssize` and `fsoffset` stay in 512-byte blocks; the `initfs` inode table size is in
+filesystem blocks. Like MUTOS itself, `v7fs` refuses to mount such a filesystem
+read-write unless `s_clean` says it was properly unmounted (use `-o ro`, or fsck it on
+MUTOS).
 
 The design of *retro-fuse* is novel in that it incorporates original source code
 from historic Unix kernels. The ancient code has been "lightly modernized" to be
