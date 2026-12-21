@@ -7,3 +7,4 @@ bsd2*fs
 .vscode/
 *.code-workspace
 __pycache__
+build/

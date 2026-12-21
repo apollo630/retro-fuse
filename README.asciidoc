@@ -7,6 +7,18 @@ on modern operating systems. The current version of *retro-fuse* supports mounti
 filesystems created by Fourth-, Fifth-, Sixth-, and Seventh-Edition Research Unix,
 as well as 2.9BSD and 2.11BSD. It can also initialize such filesystems.
 
+The `v7fs` handler also accepts v7 filesystems with other block sizes:
+`-o blocksize=512` (default), `1024`, `2048` or `4096`. The block size, and everything
+derived from it (indirect block entries, inodes per block), is a runtime parameter of
+the v7 code. `fssize` and `fsoffset` stay in 512-byte blocks; the `initfs` inode table
+size is in filesystem blocks.
+
+`-o mutos` selects the superblock layout of MUTOS 1700, a Seventh-Edition clone for the
+Robotron A7100/A7150: 100-entry free block lists instead of 50, an `s_clean` flag, and
+`s_tfree`/`s_tinode` kept up to date. It implies `-o blocksize=1024` unless a block size
+is given. Like MUTOS itself, `v7fs` refuses to mount such a filesystem read-write unless
+`s_clean` says it was properly unmounted (use `-o ro`, or fsck it on MUTOS).
+
 The design of *retro-fuse* is novel in that it incorporates original source code
 from historic Unix kernels. The ancient code has been "lightly modernized" to be
 palatable to current compilers and adapted to run in userspace. This approach (made

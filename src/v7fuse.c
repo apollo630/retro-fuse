@@ -40,6 +40,30 @@ struct adddir_context {
 
 const uint32_t retrofuse_maxuidgid = V7FS_MAX_UID_GID;
 
+/* Set the filesystem block size and superblock layout from the
+   -o blocksize and -o mutos options.  -o mutos implies a block size
+   of 1024 unless -o blocksize is given. */
+static int setfsparams(const struct retrofuse_config *cfg)
+{
+    uint32_t blocksize = cfg->blocksize;
+    if (blocksize == 0)
+        blocksize = cfg->mutos ? 1024 : V7FS_DEFAULT_BLOCK_SIZE;
+    int res = v7fs_setfsparams(blocksize, cfg->mutos ? V7FS_LAYOUT_MUTOS : V7FS_LAYOUT_V7);
+    if (res != 0) {
+        fprintf(stderr, "%s: ERROR: Unsupported block size: %" PRIu32 " (expected 512, 1024, 2048 or 4096)\n",
+                retrofuse_cmdname, blocksize);
+        return -1;
+    }
+    return 0;
+}
+
+/* Convert a size in 512-byte disk blocks (the unit of the fssize option)
+   to filesystem blocks. */
+static inline uint32_t dskblktofsblk(uint32_t dskblk)
+{
+    return dskblk / (v7fs_blocksize() / DSK_BLKSIZE);
+}
+
 int retrofuse_parseinitfsopt(struct retrofuse_config *cfg, const char *arg)
 {
     cfg->initfs = 1;
@@ -77,16 +101,20 @@ int retrofuse_parseinitfsopt(struct retrofuse_config *cfg, const char *arg)
 
 int retrofuse_checkinitfsconfig(const struct retrofuse_config * cfg)
 {
+    if (setfsparams(cfg) != 0)
+        return -1;
+
     /* if given, verify that the fssize argument is within range. */
+    uint32_t fssize = dskblktofsblk(cfg->fssize);
     if (cfg->fssize != 0) {
-        if (cfg->fssize < V7FS_MIN_FS_SIZE) {
-            fprintf(stderr, "%s: ERROR: Filesystem size is too small (must be >= %d blocks).\n",
-                    retrofuse_cmdname, V7FS_MIN_FS_SIZE);
+        if (fssize < V7FS_MIN_FS_SIZE) {
+            fprintf(stderr, "%s: ERROR: Filesystem size is too small (must be >= %d %" PRIu32 "-byte blocks).\n",
+                    retrofuse_cmdname, V7FS_MIN_FS_SIZE, v7fs_blocksize());
             return -1;
         }
-        if (cfg->fssize > V7FS_MAX_FS_SIZE) {
-            fprintf(stderr, "%s: ERROR: Filesystem size is too big (must be <= %d blocks).\n",
-                    retrofuse_cmdname, V7FS_MAX_FS_SIZE);
+        if (fssize > V7FS_MAX_FS_SIZE) {
+            fprintf(stderr, "%s: ERROR: Filesystem size is too big (must be <= %d %" PRIu32 "-byte blocks).\n",
+                    retrofuse_cmdname, V7FS_MAX_FS_SIZE, v7fs_blocksize());
             return -1;
         }
     }
@@ -98,12 +126,12 @@ int retrofuse_checkinitfsconfig(const struct retrofuse_config * cfg)
                     retrofuse_cmdname, V7FS_MIN_ITABLE_SIZE);
             return -1;
         }
-        if (cfg->initfsparams.isize > V7FS_MAX_ITABLE_SIZE) {
-            fprintf(stderr, "%s: ERROR: Specified inode table size is too big (must be <= %d blocks).\n",
-                    retrofuse_cmdname, V7FS_MAX_ITABLE_SIZE);
+        if (cfg->initfsparams.isize > v7fs_maxitablesize()) {
+            fprintf(stderr, "%s: ERROR: Specified inode table size is too big (must be <= %" PRIu32 " blocks).\n",
+                    retrofuse_cmdname, v7fs_maxitablesize());
             return -1;
         }
-        if (cfg->fssize != 0 && cfg->initfsparams.isize > (cfg->fssize - 4)) {
+        if (cfg->fssize != 0 && cfg->initfsparams.isize > (fssize - 4)) {
             fprintf(stderr, "%s: ERROR: Specified inode table size too big (must be <= filesystem size - 4 blocks).\n",
                     retrofuse_cmdname);
             return -1;
@@ -117,9 +145,12 @@ int retrofuse_initfs(const struct retrofuse_config * cfg)
 {
     int res;
 
+    if (setfsparams(cfg) != 0)
+        return -1;
+
     /* initialize the new filesystem with the specified parameters. */
     struct v7fs_flparams flparams = { .n = cfg->initfsparams.n, .m = cfg->initfsparams.m };
-    res = v7fs_mkfs(cfg->fssize, cfg->initfsparams.isize, &flparams);
+    res = v7fs_mkfs(dskblktofsblk(cfg->fssize), cfg->initfsparams.isize, &flparams);
     if (res != 0) {
         fprintf(stderr, "%s: ERROR: Failed to initialize filesystem: %s\n", retrofuse_cmdname, strerror(-res));
         return -1;
@@ -141,6 +172,9 @@ int retrofuse_addgidmap(gid_t hostid, uint32_t fsid)
 int retrofuse_mount(const struct retrofuse_config * cfg)
 {
     int res;
+
+    if (setfsparams(cfg) != 0)
+        return -1;
 
     /* 'mount' the v7 filesystem */
     res = v7fs_init(cfg->readonly);
@@ -182,8 +216,20 @@ void retrofuse_showhelp()
         "        host system id whenever a file is stat()ed or a directory is read.\n"
         "        Multiple map options may be given, up to a limit of 100.\n"
         "\n"
+        "  -o blocksize=<bytes>\n"
+        "        Block size of the filesystem: 512 (standard v7, the default),\n"
+        "        1024, 2048 or 4096.\n"
+        "\n"
+        "  -o mutos\n"
+        "        Use the MUTOS 1700 superblock layout: 100 entries in the free block\n"
+        "        lists (v7: 50) and an s_clean flag; s_tfree and s_tinode are kept\n"
+        "        up to date.  Implies -o blocksize=1024 unless a block size is given.\n"
+        "        A MUTOS filesystem that was not cleanly unmounted can only be\n"
+        "        mounted with -o ro.\n"
+        "\n"
         "  -o fssize=<blocks>\n"
-        "        The size of the filesystem, in 512-byte blocks. This is used to\n"
+        "        The size of the filesystem, in 512-byte blocks, whatever the\n"
+        "        filesystem block size. This is used to\n"
         "        constrain I/O on the underlying device/image file.  Defaults to the\n"
         "        size given in the filesystem superblock.\n"
         "\n"
@@ -198,8 +244,8 @@ void retrofuse_showhelp()
         "        mounting.  When using the initfs option on an image file the size of\n"
         "        the filesystem must be specified via the -ofssize option.\n"
         "\n"
-        "        isize gives the size of the filesystem's inode table in 512-byte\n"
-        "        blocks (8 inodes per block).  If not specified, or if 0 is given,\n"
+        "        isize gives the size of the filesystem's inode table in filesystem\n"
+        "        blocks (8 inodes per 512 bytes).  If not specified, or if 0 is given,\n"
         "        an appropriate inode table size is computed automatically from the size\n"
         "        of the filesystem, using the logic found in the original v7 mkfs command.\n"
         "\n"
@@ -238,14 +284,16 @@ void retrofuse_showhelp()
         retrofuse_cmdname);
 }
 
+/* The fssize and fsoffset options are always given in 512-byte blocks,
+   whatever the filesystem block size. */
 off_t retrofuse_fsblktodskblk(off_t fsblk)
 {
-    return fsblk * (V7FS_BLOCK_SIZE / DSK_BLKSIZE);
+    return fsblk;
 }
 
 off_t retrofuse_dskblktofsblk(off_t dskblk)
 {
-    return dskblk / (V7FS_BLOCK_SIZE / DSK_BLKSIZE);
+    return dskblk;
 }
 
 static inline void setfscontext()
