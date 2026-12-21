@@ -1,0 +1,59 @@
+= v7fs: block sizes and MUTOS 1700
+
+== Block sizes
+
+The `v7fs` handler accepts v7 filesystems with block sizes other than 512 bytes:
+
+[source,ShellSession]
+----
+$ v7fs -o blocksize=1024 disk.img /mnt/x
+----
+
+Supported values are `512` (the default), `1024`, `2048` and `4096`. The block size,
+and the values derived from it (`BSIZE`, `BSHIFT`, `NINDIR`, `NSHIFT`, `INOPB`), are
+runtime parameters of the v7 code (`v7_fsparams` in `src/v7adapt.c`, set with
+`v7_setfsparams()`), so the same code handles every block size. The superblock is
+converted between its on-disk layout and the in-core `struct filsys` with
+`v7_sbunpack()` / `v7_sbpack()`, because the on-disk layout depends on `NICFREE`.
+
+Units of the size options:
+
+* `fssize` and `fsoffset` are always in 512-byte blocks, whatever the block size.
+* The inode table size given with `-o initfs=<isize>` is in filesystem blocks.
+
+== MUTOS 1700
+
+MUTOS 1700 is a Seventh-Edition clone for the Robotron A7100/A7150 personal
+computers. Its filesystem is a v7 filesystem with 1024-byte blocks and a few
+differences in the superblock:
+
+* `NICFREE` is 100 instead of 50, in the superblock and in free list blocks, which
+  shifts all superblock fields after `s_free[]`.
+* An `s_clean` byte follows `s_fpack` at the end of the superblock (`S_CLEAN` = 0106).
+* The kernel keeps `s_tfree` and `s_tinode` up to date.
+
+`-o mutos` selects this layout and implies `-o blocksize=1024` unless a block size is
+given:
+
+[source,ShellSession]
+----
+$ v7fs -o mutos mutos.img /mnt/x
+----
+
+With `-o mutos`, `v7fs` follows the MUTOS rules:
+
+* `s_tfree` and `s_tinode` are updated on every block and inode allocation and free.
+* Like the MUTOS mount system call, a filesystem whose `s_clean` is not `S_CLEAN` is
+  only mounted with `-o ro` (with a warning). Run fsck on MUTOS, or mount read-only.
+* On a read-write mount `s_clean` is cleared, and it is set again on unmount and by
+  `-o initfs`.
+
+Mounting a MUTOS filesystem without `-o mutos` is not always detected, and the
+filesystem is then read wrongly.
+
+== Tests
+
+`make test-v7fs` runs the file I/O tests with `-o mutos` and with `-o blocksize=2048`
+in addition to the standard v7 tests (`test/V7BlockSizeTests.py`). For these, the
+final check reads the image with an independent Python reader instead of a simulated
+system.
